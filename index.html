@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Admin Keyboard AI</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    h2, h3 { margin-top: 0; }
+    input, select, button { width: 100%; padding: 11px; margin-top: 8px; border-radius: 8px; border: 1px solid #334155; box-sizing: border-box; font-size: 14px; }
+    input, select { background: #0f172a; color: #fff; }
+    button { background: #2563eb; color: #fff; font-weight: bold; border: none; cursor: pointer; }
+    button.green { background: #16a34a; }
+    button.orange { background: #d97706; }
+    button.red { background: #dc2626; }
+    .row-btns { display: flex; gap: 6px; margin-top: 10px; }
+    .row-btns button { margin-top: 0; padding: 8px; font-size: 12px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; margin-left: 6px; }
+    .ok { background: #14532d; color: #86efac; }
+    .exp { background: #7f1d1d; color: #fca5a5; }
+    .wait { background: #78350f; color: #fde68a; }
+    small { color: #94a3b8; display: block; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h2>Admin Lisensi Keyboard</h2>
+
+  <div class="card" id="setupBox">
+    <h3>Login Admin</h3>
+    <input id="sbUrl" placeholder="Supabase Project URL (https://xxx.supabase.co)" />
+    <input id="sbKey" placeholder="Supabase Publishable Key (sb_publishable_...)" />
+    <input id="adminPin" type="password" placeholder="PIN Admin (sesuai kode SQL)" />
+    <button onclick="saveConfig()">Simpan & Masuk</button>
+  </div>
+
+  <div id="mainApp" style="display:none;">
+    <div class="card">
+      <h3>Buat Lisensi Buyer Baru</h3>
+      <input id="buyerName" placeholder="Nama Buyer (contoh: Adit - WA)" />
+      <select id="days">
+        <option value="3">3 Hari (Trial)</option>
+        <option value="7">7 Hari</option>
+        <option value="15">15 Hari</option>
+        <option value="30" selected>30 Hari (1 Bulan)</option>
+        <option value="90">90 Hari (3 Bulan)</option>
+        <option value="365">365 Hari (1 Tahun)</option>
+      </select>
+      <button class="green" onclick="createLicense()">+ Generate Kode Lisensi</button>
+    </div>
+
+    <div class="card">
+      <h3>Daftar Buyer & Perangkat</h3>
+      <div class="row-btns" style="margin-bottom:12px;">
+        <button onclick="loadLicenses()">Refresh Data</button>
+        <button class="red" onclick="logout()">Keluar / Ganti Kunci</button>
+      </div>
+      <div id="list"></div>
+    </div>
+  </div>
+
+<script>
+  let db = null;
+  let pin = '';
+
+  function saveConfig() {
+    localStorage.setItem('sb_url', document.getElementById('sbUrl').value.trim());
+    localStorage.setItem('sb_pub_key', document.getElementById('sbKey').value.trim());
+    localStorage.setItem('sb_pin', document.getElementById('adminPin').value.trim());
+    init();
+  }
+
+  function logout() {
+    localStorage.clear();
+    location.reload();
+  }
+
+  function init() {
+    const url = localStorage.getItem('sb_url');
+    const key = localStorage.getItem('sb_pub_key');
+    pin = localStorage.getItem('sb_pin') || '';
+    if (url && key && pin) {
+      db = supabase.createClient(url, key);
+      document.getElementById('setupBox').style.display = 'none';
+      document.getElementById('mainApp').style.display = 'block';
+      loadLicenses();
+    }
+  }
+
+  async function callAdmin(params) {
+    const { data, error } = await db.rpc('admin_action', { p_pin: pin, ...params });
+    if (error) { alert('Error: ' + error.message); return null; }
+    if (data && data.error) { alert(data.error); return null; }
+    return data;
+  }
+
+  function genKey() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let r = 'KEY-';
+    for (let i = 0; i < 8; i++) {
+      if (i === 4) r += '-';
+      r += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return r;
+  }
+
+  async function createLicense() {
+    const name = document.getElementById('buyerName').value.trim() || 'Buyer';
+    const days = parseInt(document.getElementById('days').value);
+    const key = genKey();
+    const res = await callAdmin({ p_action: 'create', p_key: key, p_name: name, p_days: days });
+    if (!res) return;
+    document.getElementById('buyerName').value = '';
+    alert('Berhasil dibuat!\nKode: ' + key + '\nPaket: ' + days + ' Hari');
+    loadLicenses();
+  }
+
+  async function extendDays(id) {
+    const extra = prompt('Tambah masa aktif berapa hari?', '30');
+    if (!extra || isNaN(extra)) return;
+    await callAdmin({ p_action: 'extend', p_id: id, p_days: parseInt(extra) });
+    loadLicenses();
+  }
+
+  async function resetDevice(id) {
+    if (!confirm('Reset perangkat? Buyer bisa pakai kode ini di HP baru.')) return;
+    await callAdmin({ p_action: 'reset', p_id: id });
+    loadLicenses();
+  }
+
+  async function toggleActive(id) {
+    await callAdmin({ p_action: 'toggle', p_id: id });
+    loadLicenses();
+  }
+
+  async function loadLicenses() {
+    const res = await callAdmin({ p_action: 'list' });
+    if (!res) return;
+    const data = res.data || [];
+    const box = document.getElementById('list');
+    box.innerHTML = '';
+    data.forEach(item => {
+      const now = new Date();
+      const exp = item.expires_at ? new Date(item.expires_at) : null;
+      let status = '<span class="badge wait">Belum Dipakai</span>';
+      if (!item.is_active) status = '<span class="badge exp">Diblokir</span>';
+      else if (exp && now > exp) status = '<span class="badge exp">Expired</span>';
+      else if (exp) status = '<span class="badge ok">Aktif</span>';
+
+      box.innerHTML += `
+        <div style="border-top:1px solid #334155; padding-top:12px; margin-top:12px;">
+          <strong>${item.buyer_name}</strong> ${status}<br>
+          <code style="font-size:15px; color:#38bdf8;">${item.license_key}</code>
+          <small>Paket: ${item.duration_days} Hari | Perangkat: ${item.device_id || 'Belum ada'}</small>
+          <small>Expired: ${exp ? exp.toLocaleString('id-ID') : 'Mulai dihitung saat dipakai'}</small>
+          <div class="row-btns">
+            <button class="green" onclick="extendDays(${item.id})">+ Perpanjang</button>
+            <button class="orange" onclick="resetDevice(${item.id})">Reset HP</button>
+            <button class="red" onclick="toggleActive(${item.id})">${item.is_active ? 'Blokir' : 'Buka'}</button>
+          </div>
+        </div>
+      `;
+    });
+  }
+
+  init();
+</script>
+</body>
+</html>
